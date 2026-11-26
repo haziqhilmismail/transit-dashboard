@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Klang Valley Transit Stats">
+  <rect width="64" height="64" rx="14" fill="#1b64be"/>
+  <rect x="17" y="10" width="30" height="34" rx="6" fill="#ffffff"/>
+  <rect x="21" y="15" width="22" height="13" rx="2" fill="#1b64be"/>
+  <circle cx="24" cy="36" r="2.5" fill="#1b64be"/>
+  <circle cx="40" cy="36" r="2.5" fill="#1b64be"/>
+  <rect x="20" y="43" width="5" height="5" rx="1.5" fill="#ffffff"/>
+  <rect x="39" y="43" width="5" height="5" rx="1.5" fill="#ffffff"/>
+  <path d="M10 55h44" stroke="#84b9f3" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="14" cy="55" r="3" fill="#f2a600"/>
+  <circle cx="28" cy="55" r="3" fill="#f2a600"/>
+  <circle cx="42" cy="55" r="3" fill="#f2a600"/>
+</svg>
