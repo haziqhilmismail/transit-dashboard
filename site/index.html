@@ -37,8 +37,8 @@ systemDark.addEventListener('change',applyTheme);
  color-scheme:light;
  --bg:#f3f4f2; --surface:#fdfdfc; --sunk:#eceeeb; --border:#dfe2de; --grid:#e7e9e5;
  --text:#0f1211; --text2:#4d5450; --muted:#848b86; --accent:#257de0; --accent-ink:#ffffff;
- /* categorical slots 1-3 and 5 (validated default palette); feeds keep their slot on every chart */
- --c1:#257de0; --c2:#f47230; --c3:#00b894; --c5:#ee7fac; --soft:#b6d5f8;
+ /* validated default palette: feeds take slots 1-3 (fixed by meta.feeds order), headway classes take green, yellow, red */
+ --f1:#257de0; --f2:#f47230; --f3:#00b894; --on:#008a17; --bunched:#f2a600; --gapped:#ec4647; --soft:#b6d5f8;
  --warn:#a15c00; --warn-bg:#fff4e0; --good:#0f7b4b;
  --ease-out:cubic-bezier(.23,1,.32,1);
  --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
@@ -48,7 +48,7 @@ systemDark.addEventListener('change',applyTheme);
  color-scheme:dark;
  --bg:#101211; --surface:#181b1a; --sunk:#131615; --border:#2a2f2c; --grid:#232725;
  --text:#f4f6f5; --text2:#c0c6c2; --muted:#8a918c; --accent:#338ced;
- --c1:#338ced; --c2:#e76624; --c3:#00a888; --c5:#e24d8b; --soft:#1b4a80;
+ --f1:#338ced; --f2:#e76624; --f3:#00a888; --on:#0aac23; --bunched:#d28e05; --gapped:#eb6263; --soft:#1b4a80;
  --warn:#f0b24a; --warn-bg:#2d2414; --good:#4cc38a}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -141,13 +141,7 @@ footer p{margin:0}
   <span class="live" id="live" hidden><i></i><span id="liveText"></span></span>
  </header>
 
- <nav class="tabs" id="tabs" aria-label="Views">
-  <button type="button" data-v="overview">Network</button>
-  <button type="button" data-v="regularity">Bus regularity</button>
-  <button type="button" data-v="route">Route detail</button>
-  <button type="button" data-v="hours">Activity by hour</button>
-  <button type="button" data-v="health">Feed health</button>
- </nav>
+ <nav class="tabs" id="tabs" aria-label="Views"></nav>
 
  <div class="err" id="err" role="alert" hidden></div>
 
@@ -197,7 +191,7 @@ footer p{margin:0}
   <div class="kpis" id="rtKpis" aria-label="Route on this day"></div>
   <section class="card">
    <h2>Trip Timeline</h2>
-   <p class="hint" id="rtTimelineHint">One lane per run, from departure to the last position seen (MYT)</p>
+   <p class="hint" id="rtTimelineHint"></p>
    <div class="chart" id="rtTimeline"><div class="tip"></div></div>
    <div class="legend" id="rtLegend"></div>
   </section>
@@ -270,24 +264,24 @@ const $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const MAX_ROWS=2000;
 const FEED_NAMES={'ktmb':'KTMB','prasarana-rapid-bus-kl':'Rapid KL bus','prasarana-rapid-bus-mrtfeeder':'MRT feeder bus'};
-const VIEWS=['overview','regularity','route','hours','health'];
 const CLASSES=[ // fct_trip.headway_class, in the order shown
- ['on_headway','On headway','0.5 to 1.5 times the scheduled gap','var(--c1)'],
- ['bunched','Bunched','Less than half the scheduled gap','var(--c2)'],
- ['gapped','Gapped','More than 1.5 times the scheduled gap','var(--c5)'],
- ['first_of_day','First of the day','No run before it to compare','var(--muted)'],
- ['low_coverage','Low coverage','Too few runs of the route seen to judge','var(--muted)'],
- ['unscheduled','Unscheduled','No matching departure in the timetable','var(--muted)']];
-const CLASS=Object.fromEntries(CLASSES.map(c=>[c[0],{name:c[1],what:c[2],color:c[3]}]));
+ {key:'on_headway',name:'On headway',what:'0.5 to 1.5 times the scheduled gap',color:'var(--on)'},
+ {key:'bunched',name:'Bunched',what:'Less than half the scheduled gap',color:'var(--bunched)'},
+ {key:'gapped',name:'Gapped',what:'More than 1.5 times the scheduled gap',color:'var(--gapped)'},
+ {key:'first_of_day',name:'First of the day',what:'No run before it to compare',color:'var(--muted)'},
+ {key:'low_coverage',name:'Low coverage',what:'Too few runs of the route seen to judge',color:'var(--muted)'},
+ {key:'unscheduled',name:'Unscheduled',what:'No matching departure in the timetable',color:'var(--muted)'}];
+const CLASS=Object.fromEntries(CLASSES.map(c=>[c.key,c]));
 
 const state={v:'overview',feed:null,hfeed:null,route:null,date:null};
 let meta=null,feeds=[],busFeeds=[],tok=0;
 
 /* ---------- formatting ---------- */
 const fN=v=>v==null?'–':Math.round(v).toLocaleString('en-MY');
-const fP=v=>v==null?'–':(Math.round(v*10)/10)+'%';
+const fP=v=>v==null||isNaN(v)?'–':(Math.round(v*10)/10)+'%';
+const ratio=(a,b)=>b?a/b*100:null;
 const feedName=f=>FEED_NAMES[f]||f;
-const feedColor=f=>`var(--c${feeds.indexOf(f)+1})`;
+const feedColor=f=>`var(--f${feeds.indexOf(f)%3+1})`;
 const utc=iso=>new Date(iso+'T00:00Z');
 const addDays=(iso,n)=>new Date(utc(iso).getTime()+n*864e5).toISOString().slice(0,10);
 const dShort=iso=>utc(iso).toLocaleDateString('en-MY',{day:'numeric',month:'short',timeZone:'UTC'});
@@ -298,7 +292,7 @@ const hourOf=(ts,iso)=>(Date.parse(ts)-dayStart(iso))/36e5;
 const pad=n=>String(n).padStart(2,'0');
 const hhmm=h=>{const m=Math.round(h*60);return `${pad(Math.floor(m/60))}:${pad(m%60)}`;};
 const myt=ts=>new Date(ts).toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-const routeName=r=>r.route_short_name||r.route_code||r.route_id;
+const routeName=r=>r.route_short_name||r.route_code||r.route_id||'(no id)';
 const swatch=(color,text)=>`<span><span class="sw" style="background:${color}"></span>${esc(text)}</span>`;
 
 /* ---------- data: same-origin PostgREST, one cached request per URL ---------- */
@@ -307,19 +301,30 @@ function get(path){
  if(!cache.has(path))cache.set(path,fetch('/api/'+path).then(async r=>{
   if(!r.ok)throw new Error(`The stats API answered HTTP ${r.status} for ${path.split('?')[0]}.`);
   const rows=await r.json();
-  // the API stops at 2,000 rows; a full page means the answer was cut, so never draw it as if complete
-  if(rows.length>=MAX_ROWS)throw new Error(`The answer for ${path.split('?')[0]} has more than ${MAX_ROWS} rows.`);
+  // the API stops at 2,000 rows; a full page may be cut, so never draw it as if complete
+  if(rows.length>=MAX_ROWS)throw new Error(`The answer for ${path.split('?')[0]} has ${MAX_ROWS} or more rows.`);
   return rows;
  }).catch(e=>{cache.delete(path);throw e;}));
  return cache.get(path);
 }
 const q=v=>encodeURIComponent(v);
 const inList=ids=>q(`(${ids.map(i=>'"'+String(i).replace(/"/g,'')+'"').join(',')})`);
+// One row per feed and service date: gaps, uptime and route totals.
+// shortcut: feed_day gets the route totals in the pipeline's review fix; until it lands they come from network_day. Delete the fallback then.
+async function daily(){
+ const fd=await get('feed_day?order=service_date');
+ if(!fd.length||'observed_trips' in fd[0])return fd;
+ const nd=await get('network_day?order=service_date'),key=r=>r.feed+' '+r.service_date,by=new Map(nd.map(r=>[key(r),r]));
+ return fd.map(r=>{const n=by.get(key(r));return n?{...r,observed_trips:n.observed_trips,scheduled_trips:n.scheduled_trips,headway_runs:n.headway_runs,
+  on_headway_runs:Math.round((n.pct_on_headway||0)*n.headway_runs/100)}:r;});
+}
 
 /* ---------- chart primitives: hand-drawn SVG, sized to the card ---------- */
 function prep(host){host.querySelectorAll('svg,.empty').forEach(n=>n.remove());host.querySelector('.tip').style.opacity=0;return Math.max(280,Math.round(host.clientWidth)||600);}
-function empty(host,msg){host.insertAdjacentHTML('beforeend',`<div class="empty">${esc(msg)}</div>`);}
+function empty(host,msg){prep(host);host.insertAdjacentHTML('beforeend',`<div class="empty">${esc(msg)}</div>`);}
 function niceStep(max){const raw=max/4,p=Math.pow(10,Math.floor(Math.log10(raw||1)));return [1,2,2.5,5,10].map(f=>f*p).find(s=>s>=raw)||p*10;}
+// keep every n-th of `count` labels so that each has about `px` of room on a plot `width` wide
+const every=(count,width,px)=>Math.max(1,Math.ceil(count/Math.max(2,Math.floor(width/px))));
 function draw(host,W,H,aria,body){host.insertAdjacentHTML('afterbegin',`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aria)}">${body}</svg>`);return host.querySelector('svg');}
 function yAxis(m,W,top,st,y,fmt){
  let s='';for(let v=0;v<=top+1e-9;v+=st)s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${m.l-8}" y="${y(v)+4}" text-anchor="end">${fmt?fmt(v):+v.toFixed(st<1?2:0)}</text>`;
@@ -338,16 +343,16 @@ function hover(host,svg,W,find){
 }
 const height=(W,o)=>Math.round(Math.min(o.hMax||300,Math.max(o.hMin||200,W*(o.ratio||.42))));
 
-// series: [{color,pts:[{x,y}],step?,width?}]; y null breaks the line. tip(x) gets the snapped x.
+// series: [{color,pts:[{x,y}],step?,width?}]; y null breaks the line. tip(x) gets the snapped x and may return null.
 function lineChart(host,o){
- const W=prep(host);
  const ys=o.series.flatMap(s=>s.pts.map(p=>p.y)).filter(v=>v!=null);
  if(!ys.length){empty(host,o.empty);return;}
- const H=height(W,o),m={t:14,r:12,b:26,l:W<480?40:48},iw=W-m.l-m.r,ih=H-m.t-m.b;
+ const W=prep(host),H=height(W,o),m={t:14,r:12,b:26,l:W<480?40:48},iw=W-m.l-m.r,ih=H-m.t-m.b;
  const max=Math.max(...ys,o.ref?o.ref.v:0)||1,st=niceStep(o.yMax||max),top=o.yMax||Math.ceil(max/st)*st;
  const span=(o.xMax-o.xMin)||1,x=v=>m.l+(v-o.xMin)/span*iw,y=v=>m.t+ih-Math.min(v,top)/top*ih;
  let axis=yAxis(m,W,top,st,y,o.yFmt);
- o.xTicks.forEach(t=>axis+=xLabel(W,m,x(t.x),H-7,t.label));
+ const k=every(o.xTicks.length,iw,64);
+ o.xTicks.forEach((t,i)=>{if(i%k===0)axis+=xLabel(W,m,x(t.x),H-7,t.label);});
  const path=s=>{let d='',pen=false;for(const p of s.pts){if(p.y==null){pen=false;continue;}
   d+=!pen?`M${x(p.x)},${y(p.y)}`:s.step?`H${x(p.x)}V${y(p.y)}`:`L${x(p.x)},${y(p.y)}`;pen=true;}return d;};
  const marks=o.series.map(s=>`<path class="line" d="${path(s)}" stroke="${s.color}" stroke-width="${s.width||2}"/>`
@@ -356,93 +361,95 @@ function lineChart(host,o){
  const svg=draw(host,W,H,o.aria,`<g class="axis">${axis}</g>${ref}${marks}<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t+ih}"/>`);
  const cross=svg.querySelector('.cross');
  hover(host,svg,W,px=>{let v=o.xMin+(px-m.l)/iw*span;v=Math.max(o.xMin,Math.min(o.xMax,o.snap?o.snap(v):v));
-  const html=o.tip(v);if(!html)return null;
+  const html=o.tip(v);if(!html){cross.style.opacity=0;return null;}
   cross.setAttribute('x1',x(v));cross.setAttribute('x2',x(v));cross.style.opacity=1;return {x:x(v),y:m.t,html};});
 }
 
-// data: [{v,label,color?}]
+// data: [{v,label,color?}], one bar per item in order
 function barChart(host,o){
- const W=prep(host);
  if(!o.data.length){empty(host,o.empty);return;}
- const H=height(W,o),m={t:16,r:6,b:26,l:W<480?40:48},iw=W-m.l-m.r,ih=H-m.t-m.b,n=o.data.length;
+ const W=prep(host),H=height(W,o),m={t:16,r:6,b:26,l:W<480?40:48},iw=W-m.l-m.r,ih=H-m.t-m.b,n=o.data.length;
  const bw=iw/n,gap=Math.min(4,bw*.2),w=Math.max(1,bw-gap),rad=Math.min(4,w/2);
  const max=Math.max(...o.data.map(d=>d.v))||1,st=niceStep(max),top=Math.ceil(max/st)*st,base=m.t+ih,y=v=>base-v/top*ih;
  let axis=yAxis(m,W,top,st,y);
- const every=o.labelEvery||Math.ceil(n/Math.max(3,Math.floor(W/64)));
- o.data.forEach((d,i)=>{if(i%every===0)axis+=xLabel(W,m,m.l+i*bw+bw/2,H-7,d.label);});
+ const k=o.labelEvery||every(n,iw,64);
+ o.data.forEach((d,i)=>{if(i%k===0)axis+=xLabel(W,m,m.l+i*bw+bw/2,H-7,d.label);});
  const marks=o.data.map((d,i)=>{const x0=m.l+i*bw+gap/2,yy=y(d.v),h=base-yy;if(!d.v)return '';
   const p=h<=rad?`M${x0},${base}h${w}v${-h}h${-w}z`:`M${x0},${base}V${yy+rad}q0,${-rad} ${rad},${-rad}h${w-2*rad}q${rad},0 ${rad},${rad}V${base}z`;
-  return `<path d="${p}" fill="${d.color||'var(--c1)'}"/>`;}).join('');
+  return `<path d="${p}" fill="${d.color||'var(--accent)'}"/>`;}).join('');
  const svg=draw(host,W,H,o.aria,`<g class="axis">${axis}</g>${marks}`);
  hover(host,svg,W,px=>{const i=Math.floor((px-m.l)/bw);const d=o.data[i];return d?{x:m.l+i*bw+bw/2,y:y(d.v),html:o.tip(d)}:null;});
 }
+// equal-width bins of `width` from 0: [{lo,v}]
+function histogram(values,width){
+ const out=Array.from({length:values.length?Math.floor(Math.max(...values)/width)+1:0},(_,i)=>({lo:i*width,v:0}));
+ values.forEach(v=>out[Math.floor(v/width)].v++);return out;
+}
+const median=list=>{if(!list.length)return null;const s=list.slice().sort((a,b)=>a-b),i=s.length>>1;return s.length%2?s[i]:(s[i-1]+s[i])/2;};
 
 // rows: [{label?,segs:[{a,b,color,tip}]}] with a,b in hours since 00:00 MYT of the first day
 function lanes(host,o){
- const W=prep(host),n=o.rows.length;
+ const n=o.rows.length;
  if(!n||!o.rows.some(r=>r.segs.length)){empty(host,o.empty);return;}
- const lw=o.labels?Math.min(120,Math.round(W*.27)):0,laneH=Math.max(o.minLane||3,Math.min(o.maxLane||16,(o.budget||280)/n));
+ const W=prep(host),lw=o.labels?Math.min(120,Math.round(W*.27)):0,laneH=Math.max(o.minLane||3,Math.min(o.maxLane||16,(o.budget||280)/n));
  const m={t:6,r:10,b:26,l:o.labels?lw+8:8},iw=W-m.l-m.r,H=Math.round(m.t+n*laneH+m.b);
  const x=v=>m.l+(Math.max(o.xMin,Math.min(o.xMax,v))-o.xMin)/(o.xMax-o.xMin)*iw,padY=laneH>6?laneH*.18:.5;
- let axis='';
- o.xTicks.forEach(t=>axis+=`<line x1="${x(t.x)}" x2="${x(t.x)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--grid)"/>`+xLabel(W,m,x(t.x),H-7,t.label));
+ let axis='';const k=every(o.xTicks.length,iw,56);
+ o.xTicks.forEach((t,i)=>{if(i%k===0)axis+=`<line x1="${x(t.x)}" x2="${x(t.x)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--grid)"/>`+xLabel(W,m,x(t.x+(o.labelShift||0)),H-7,t.label);});
  if(o.labels)o.rows.forEach((r,i)=>axis+=`<text class="lab" x="${lw}" y="${m.t+i*laneH+laneH/2+4}" text-anchor="end">${esc(r.label)}</text>`);
  const marks=o.rows.map((r,i)=>r.segs.map(s=>{const x0=x(s.a),wd=Math.max(2,x(s.b)-x0),hh=laneH-2*padY;
   return `<rect x="${x0}" y="${m.t+i*laneH+padY}" width="${wd}" height="${hh}" rx="${Math.min(3,hh/2,wd/2)}" fill="${s.color}"/>`;}).join('')).join('');
  const svg=draw(host,W,H,o.aria,`<g class="axis">${axis}</g>${marks}`);
- hover(host,svg,W,(px,py)=>{const r=o.rows[Math.floor((py-m.t)/laneH)];if(!r)return null;
+ hover(host,svg,W,(px,py)=>{const i=Math.floor((py-m.t)/laneH),r=o.rows[i];if(!r)return null;
   const near=r.segs.map(s=>({s,d:px<x(s.a)?x(s.a)-px:px>x(s.b)?px-x(s.b):0})).sort((a,b)=>a.d-b.d)[0];
-  return near&&near.d<=12?{x:Math.max(x(near.s.a),Math.min(x(near.s.b),px)),y:m.t+o.rows.indexOf(r)*laneH,html:near.s.tip}:null;});
+  return near&&near.d<=12?{x:Math.max(x(near.s.a),Math.min(x(near.s.b),px)),y:m.t+i*laneH,html:near.s.tip}:null;});
 }
 
 // rows: [{label,cells:{hour:v}}], hours: [h]
 function heatmap(host,o){
- const W=prep(host);
- if(!o.rows.length){empty(host,o.empty);return;}
- const lw=Math.min(110,Math.round(W*.24)),m={t:4,r:6,b:24,l:lw+8},cw=(W-m.l-m.r)/o.hours.length,ch=W<480?18:22,H=m.t+o.rows.length*ch+m.b;
+ if(!o.rows.length||!o.hours.length){empty(host,o.empty);return;}
+ const W=prep(host),lw=Math.min(110,Math.round(W*.24)),m={t:4,r:6,b:24,l:lw+8},cw=(W-m.l-m.r)/o.hours.length,ch=W<480?18:22,H=m.t+o.rows.length*ch+m.b;
  const max=Math.max(1,...o.rows.flatMap(r=>Object.values(r.cells)));
- let axis='';const every=Math.ceil(o.hours.length/Math.max(4,Math.floor(W/48)));
- o.hours.forEach((h,i)=>{if(i%every===0)axis+=xLabel(W,m,m.l+i*cw+cw/2,H-7,pad(h));});
+ let axis='';const k=every(o.hours.length,W-m.l-m.r,40);
+ o.hours.forEach((h,i)=>{if(i%k===0)axis+=xLabel(W,m,m.l+i*cw+cw/2,H-7,pad(h));});
  o.rows.forEach((r,j)=>axis+=`<text class="lab" x="${lw}" y="${m.t+j*ch+ch/2+4}" text-anchor="end">${esc(r.label)}</text>`);
  // one hue, light to dark; an hour with no run stays the sunk grey
  const cells=o.rows.map((r,j)=>o.hours.map((h,i)=>{const v=r.cells[h]||0;
-  return `<rect x="${m.l+i*cw+1}" y="${m.t+j*ch+1}" width="${Math.max(1,cw-2)}" height="${ch-2}" rx="2" fill="${v?'var(--c1)':'var(--sunk)'}"${v?` fill-opacity="${(.15+.85*v/max).toFixed(2)}"`:''}/>`;}).join('')).join('');
+  return `<rect x="${m.l+i*cw+1}" y="${m.t+j*ch+1}" width="${Math.max(1,cw-2)}" height="${ch-2}" rx="2" fill="${v?'var(--accent)':'var(--sunk)'}"${v?` fill-opacity="${(.15+.85*v/max).toFixed(2)}"`:''}/>`;}).join('')).join('');
  const svg=draw(host,W,H,o.aria,`<g class="axis">${axis}</g>${cells}`);
  hover(host,svg,W,(px,py)=>{const i=Math.floor((px-m.l)/cw),j=Math.floor((py-m.t)/ch),r=o.rows[j],h=o.hours[i];
   return r&&h!=null?{x:m.l+i*cw+cw/2,y:m.t+j*ch,html:o.tip(r,h,r.cells[h]||0)}:null;});
 }
 
-// items: [{label,sub,v,max,text,color}] as a ranked list with a meter per row
+// HTML helpers take plain text and escape every field; only chart tooltips take HTML
 function rank(el,items,emptyMsg,scroll){
- el.innerHTML=items.length?`<ol class="rank${scroll?' scroll':''}">${items.map(i=>`<li><span class="n"><b>${esc(i.label)}</b><small>${esc(i.sub)}</small></span><span class="m"><i style="width:${Math.max(0,Math.min(100,i.v/(i.max||1)*100))}%;background:${i.color||'var(--c1)'}"></i></span><span class="a">${i.text}</span></li>`).join('')}</ol>`:`<div class="empty">${esc(emptyMsg)}</div>`;
+ el.innerHTML=items.length?`<ol class="rank${scroll?' scroll':''}">${items.map(i=>`<li><span class="n"><b>${esc(i.label)}</b><small>${esc(i.sub)}</small></span><span class="m"><i style="width:${Math.max(0,Math.min(100,i.v/(i.max||1)*100))}%;background:${i.color||'var(--accent)'}"></i></span><span class="a">${esc(i.text)}</span></li>`).join('')}</ol>`:`<div class="empty">${esc(emptyMsg)}</div>`;
 }
-const kpis=(el,cards)=>el.innerHTML=cards.map(c=>`<div class="kpi"><div class="k">${c.k}</div><div class="v">${c.v}</div><div class="s">${c.s}</div></div>`).join('');
-const dayTicks=dates=>{const every=Math.ceil(dates.length/7);return dates.map((d,i)=>({x:i,label:dShort(d)})).filter((t,i)=>i%every===0||i===dates.length-1&&dates.length<8);};
+const kpis=(el,cards)=>el.innerHTML=cards.map(c=>`<div class="kpi"><div class="k">${esc(c.k)}</div><div class="v">${esc(c.v)}</div><div class="s">${esc(c.s)}</div></div>`).join('');
+const dayTicks=dates=>dates.map((d,i)=>({x:i,label:dShort(d)}));
 const hourTicks=(lo,hi)=>{const t=[];for(let h=Math.ceil(lo/3)*3;h<=hi;h+=3)t.push({x:h,label:pad(h)});return t;};
+const dayIndex=rows=>{const dates=[...new Set(rows.map(r=>r.service_date))].sort();return {dates,ix:Object.fromEntries(dates.map((d,i)=>[d,i]))};};
 
 /* ---------- views ---------- */
 async function vOverview(t){
- const D=meta.data_through,nd=await get('network_day?order=service_date');
- const low=await get(`route_day?service_date=eq.${D}&scheduled_trips=gte.10&order=coverage.asc,scheduled_trips.desc&limit=10&select=feed,route_id,route_code,route_short_name,route_long_name,observed_trips,scheduled_trips,coverage`);
+ const D=meta.data_through,[fd,low]=await Promise.all([daily(),
+  get(`route_day?service_date=eq.${D}&scheduled_trips=gte.10&order=coverage.asc,scheduled_trips.desc&limit=10&select=feed,route_id,route_code,route_short_name,route_long_name,observed_trips,scheduled_trips,coverage`)]);
  if(t!==tok)return;
- const last=nd.filter(r=>r.service_date===D),sum=k=>last.reduce((a,r)=>a+(r[k]||0),0);
- const obs=sum('observed_trips'),sched=sum('scheduled_trips'),runs=sum('headway_runs');
- const onRuns=last.reduce((a,r)=>a+(r.pct_on_headway||0)*r.headway_runs/100,0);
- const up=last.filter(r=>r.feed_uptime_pct!=null).sort((a,b)=>a.feed_uptime_pct-b.feed_uptime_pct)[0];
+ const rows=fd.filter(r=>busFeeds.includes(r.feed)),last=rows.filter(r=>r.service_date===D),sum=k=>last.reduce((a,r)=>a+(r[k]||0),0);
+ const up=fd.filter(r=>r.service_date===D&&r.feed_uptime_pct!=null).sort((a,b)=>a.feed_uptime_pct-b.feed_uptime_pct)[0];
  kpis($('#ovKpis'),[
-  {k:'Coverage',v:sched?fP(obs/sched*100):'–',s:`${dLong(D)}`},
-  {k:'Trips seen',v:fN(obs),s:`of ${fN(sched)} in the timetable`},
-  {k:'Runs on headway',v:runs?fP(onRuns/runs*100):'–',s:`${fN(runs)} runs with a headway`},
+  {k:'Coverage',v:fP(ratio(sum('observed_trips'),sum('scheduled_trips'))),s:dLong(D)},
+  {k:'Trips seen',v:fN(sum('observed_trips')),s:`of ${fN(sum('scheduled_trips'))} in the timetable`},
+  {k:'Runs on headway',v:fP(ratio(sum('on_headway_runs'),sum('headway_runs'))),s:`${fN(sum('headway_runs'))} runs with a headway`},
   {k:'Lowest feed uptime',v:up?fP(up.feed_uptime_pct):'–',s:up?feedName(up.feed):'No schedule span'}]);
- const dates=[...new Set(nd.map(r=>r.service_date))].sort(),ix=Object.fromEntries(dates.map((d,i)=>[d,i]));
- const fs=feeds.filter(f=>nd.some(r=>r.feed===f));
+ const {dates,ix}=dayIndex(rows),cov=r=>ratio(r.observed_trips,r.scheduled_trips);
  lineChart($('#ovCoverage'),{
-  series:fs.map(f=>({color:feedColor(f),pts:nd.filter(r=>r.feed===f).map(r=>({x:ix[r.service_date],y:r.coverage==null?null:r.coverage*100}))})),
+  series:busFeeds.map(f=>({color:feedColor(f),pts:rows.filter(r=>r.feed===f).map(r=>({x:ix[r.service_date],y:cov(r)}))})),
   xMin:0,xMax:Math.max(1,dates.length-1),xTicks:dayTicks(dates),snap:Math.round,yFmt:v=>v+'%',ref:{v:100,label:'timetable'},
   aria:'Coverage per day per feed',empty:'No days with data yet.',
-  tip:i=>`<b>${dLong(dates[i])}</b>`+fs.map(f=>{const r=nd.find(r=>r.feed===f&&r.service_date===dates[i]);
-   return r?`<br>${esc(feedName(f))}: ${fP(r.coverage*100)} (${fN(r.observed_trips)} of ${fN(r.scheduled_trips)})`:'';}).join('')});
- $('#ovLegend').innerHTML=fs.map(f=>swatch(feedColor(f),feedName(f))).join('');
+  tip:i=>dates[i]?`<b>${dLong(dates[i])}</b>`+busFeeds.map(f=>{const r=rows.find(r=>r.feed===f&&r.service_date===dates[i]);
+   return r?`<br>${esc(feedName(f))}: ${fP(cov(r))} (${fN(r.observed_trips)} of ${fN(r.scheduled_trips)})`:'';}).join(''):null});
+ $('#ovLegend').innerHTML=busFeeds.map(f=>swatch(feedColor(f),feedName(f))).join('');
  $('#ovLowHint').textContent=`${dLong(D)}, routes with 10 or more trips in the timetable`;
  rank($('#ovLow'),low.map(r=>({label:routeName(r),sub:`${feedName(r.feed)} · ${r.route_long_name||''}`,v:r.coverage||0,max:1,color:feedColor(r.feed),
   text:`${fN(r.observed_trips)}/${fN(r.scheduled_trips)}`})),'No routes with a timetable on this day.');
@@ -458,15 +465,17 @@ async function vRegularity(t){
  $('#regHint').textContent=`Last 28 days, worst first. Routes with 20 or more runs that have a headway. ${routes.length} routes.`;
  rank($('#regRoutes'),routes.map(r=>({label:routeName(r),sub:`${r.route_long_name||''} · ${fN(r.headway_runs)} runs · median ratio ${r.median_headway_ratio??'–'}`,
   v:r.pct_on_headway||0,max:100,text:fP(r.pct_on_headway)})),'No route has 20 runs with a headway yet.',true);
+ // all 13 bins (0, 0.25 … 3+), so a bin with no runs keeps its place on the axis
+ const byBin=Object.fromEntries(hist.map(h=>[Math.round(h.ratio_from*4),h.trips]));
  const zone=v=>v<.5?'bunched':v<=1.5?'on_headway':'gapped';
- barChart($('#regHist'),{data:hist.map(h=>{const v=+h.ratio_from;return {v:h.trips,from:v,label:v>=3?'3+':String(v),color:CLASS[zone(v+.125)].color};}),
+ barChart($('#regHist'),{data:hist.length?Array.from({length:13},(_,i)=>({v:byBin[i]||0,from:i/4,label:i===12?'3+':String(i/4),color:CLASS[zone(i/4+.125)].color})):[],
   aria:'Runs per headway ratio bin',empty:'No runs with a headway yet.',labelEvery:4,ratio:.5,hMax:260,
   tip:d=>`<b>Ratio ${d.from>=3?'3 or more':`${d.from} to ${d.from+.25}`}</b><br>${fN(d.v)} runs`});
  $('#regHistLegend').innerHTML=['bunched','on_headway','gapped'].map(c=>swatch(CLASS[c].color,CLASS[c].name)).join('');
  const tot={};cls.forEach(r=>tot[r.headway_class]=(tot[r.headway_class]||0)+r.trips);
  const all=Object.values(tot).reduce((a,b)=>a+b,0);
  $('#regClassHint').textContent=`Last 28 days, ${fN(all)} runs`;
- rank($('#regClass'),CLASSES.filter(c=>tot[c[0]]).map(([k,name,what,color])=>({label:name,sub:what,v:tot[k],max:all,color,text:fP(tot[k]/all*100)})),'No runs yet.');
+ rank($('#regClass'),CLASSES.filter(c=>tot[c.key]).map(c=>({label:c.name,sub:c.what,v:tot[c.key],max:all,color:c.color,text:fP(ratio(tot[c.key],all))})),'No runs yet.');
 }
 
 function dateList(){const lo=meta.data_from>addDays(meta.data_through,-34)?meta.data_from:addDays(meta.data_through,-34),out=[];
@@ -474,15 +483,16 @@ function dateList(){const lo=meta.data_from>addDays(meta.data_through,-34)?meta.
 
 async function vRoute(t){
  const F=state.feed,D=state.date;
- const routes=await get(`route_summary?feed=eq.${q(F)}&order=headway_runs.desc,observed_trips.desc&select=route_id,route_code,route_short_name,route_long_name,observed_trips`);
+ const [routes,best]=await Promise.all([
+  get(`route_summary?feed=eq.${q(F)}&order=observed_trips.desc&select=route_id,route_code,route_short_name,route_long_name,observed_trips`),
+  get(`route_day?feed=eq.${q(F)}&service_date=eq.${D}&order=headway_runs.desc.nullslast&limit=1&select=route_id`)]);
  if(t!==tok)return;
- // default: the route with the most runs that have a headway, so the first view shows a full picture
- if(!routes.some(r=>r.route_id===state.route))state.route=routes[0]?routes[0].route_id:null;
+ // default: the route with the most runs that have a headway on this day, so the first view shows a full picture
+ if(!routes.some(r=>r.route_id===state.route))state.route=(best[0]||routes[0]||{}).route_id??null;
  const opts=routes.slice().sort((a,b)=>String(routeName(a)).localeCompare(String(routeName(b)),'en',{numeric:true}));
  fill($('#rtRoute'),opts.map(r=>[r.route_id,`${routeName(r)}${r.route_long_name?' · '+r.route_long_name:''}`]),state.route);
- syncUrl();
- if(!state.route){['#rtTimeline','#rtDep','#rtDur'].forEach(s=>{prep($(s));empty($(s),'No routes in this feed yet.');});$('#rtKpis').innerHTML='';return;}
- const R=q(state.route),base=`feed=eq.${q(F)}&route_id=eq.${R}&service_date=eq.${D}`;
+ if(state.route==null){['#rtTimeline','#rtDep','#rtDur'].forEach(s=>empty($(s),'No routes in this feed yet.'));$('#rtKpis').innerHTML='';return;}
+ const base=`feed=eq.${q(F)}&route_id=eq.${q(state.route)}&service_date=eq.${D}`;
  const [trips,sched,day]=await Promise.all([
   get(`route_trips?${base}&order=trip_no&select=trip_no,departed_at,last_seen_at,duration_s,headway_ratio,headway_class,touches_outage`),
   get(`route_schedule?${base}&order=departure_at&select=departure_at`),
@@ -496,23 +506,23 @@ async function vRoute(t){
   {k:'Median ratio',v:d.median_headway_ratio??'–',s:'1 is on schedule'}]);
  const dep=trips.map(r=>({...r,a:hourOf(r.departed_at,D),b:hourOf(r.last_seen_at,D)})),sd=sched.map(s=>hourOf(s.departure_at,D));
  const lo=Math.floor(Math.min(24,...dep.map(r=>r.a),...sd)),hi=Math.ceil(Math.max(lo+1,...dep.map(r=>r.b),...sd));
- lanes($('#rtTimeline'),{rows:dep.map(r=>({segs:[{a:r.a,b:r.b,color:CLASS[r.headway_class]?.color||'var(--muted)',
-   tip:`<b>Run ${r.trip_no}</b><br>${hhmm(r.a)} to ${hhmm(r.b)} · ${Math.round(r.duration_s/60)} min<br>${esc(CLASS[r.headway_class]?.name||r.headway_class)}${r.headway_ratio!=null?` · ratio ${r.headway_ratio}`:''}${r.touches_outage?'<br>Feed gap during this run':''}`}]})),
+ lanes($('#rtTimeline'),{rows:dep.map(r=>{const c=CLASS[r.headway_class];return {segs:[{a:r.a,b:r.b,color:c?c.color:'var(--muted)',
+   tip:`<b>Run ${r.trip_no}</b><br>${hhmm(r.a)} to ${hhmm(r.b)} · ${Math.round(r.duration_s/60)} min<br>${esc(c?c.name:r.headway_class)}${r.headway_ratio!=null?` · ratio ${esc(r.headway_ratio)}`:''}${r.touches_outage?'<br>Feed gap during this run':''}`}]};}),
   xMin:lo,xMax:hi,xTicks:hourTicks(lo,hi),aria:'Runs of the route through the day',empty:'No runs seen on this day.',budget:320});
  $('#rtTimelineHint').textContent=`${trips.length} runs, one lane each, from departure to the last position seen`;
- $('#rtLegend').innerHTML=CLASSES.filter(c=>trips.some(r=>r.headway_class===c[0])).map(c=>swatch(c[3],c[1])).join('');
+ $('#rtLegend').innerHTML=CLASSES.filter(c=>trips.some(r=>r.headway_class===c.key)).map(c=>swatch(c.color,c.name)).join('');
  // cumulative count of departures at hour h, for the timetable and for the live feed
- const upTo=(list,h)=>list.filter(v=>v<=h).length;
+ const seen=dep.map(r=>r.a).sort((a,b)=>a-b),upTo=(list,h)=>list.filter(v=>v<=h).length;
  const steps=list=>[{x:lo,y:0},...list.map((v,i)=>({x:v,y:i+1})),{x:hi,y:list.length}];
- lineChart($('#rtDep'),{series:[{color:'var(--muted)',step:true,pts:steps(sd)},{color:'var(--c1)',step:true,pts:steps(dep.map(r=>r.a).sort((a,b)=>a-b))}],
-  xMin:lo,xMax:hi,xTicks:hourTicks(lo,hi),snap:v=>Math.round(v*4)/4,aria:'Cumulative scheduled and actual departures',empty:'No timetable or runs on this day.',ratio:.55,hMax:260,
-  tip:h=>`<b>By ${hhmm(h)}</b><br>Timetable: ${upTo(sd,h)}<br>Seen: ${upTo(dep.map(r=>r.a),h)}`});
- $('#rtDepLegend').innerHTML=swatch('var(--muted)','Timetable')+swatch('var(--c1)','Seen in the live feed');
- const mins=trips.map(r=>r.duration_s/60),bin=Math.max(5,niceStep(Math.max(...mins,10)/2)/2),nb=mins.length?Math.floor(Math.max(...mins)/bin)+1:0;
- const hist=Array.from({length:nb},(_,i)=>({v:0,lo:i*bin,label:String(i*bin)}));mins.forEach(v=>hist[Math.floor(v/bin)].v++);
- $('#rtDurHint').textContent=mins.length?`Minutes from departure to the last position seen, median ${Math.round(mins.slice().sort((a,b)=>a-b)[Math.floor(mins.length/2)])} min`:'';
- barChart($('#rtDur'),{data:hist,aria:'Trip duration histogram',empty:'No runs seen on this day.',ratio:.55,hMax:260,
-  tip:d=>`<b>${d.lo} to ${d.lo+bin} min</b><br>${d.v} run${d.v===1?'':'s'}`});
+ if(!sd.length&&!seen.length)empty($('#rtDep'),'No timetable or runs on this day.');
+ else lineChart($('#rtDep'),{series:[{color:'var(--muted)',step:true,pts:steps(sd)},{color:'var(--accent)',step:true,pts:steps(seen)}],
+  xMin:lo,xMax:hi,xTicks:hourTicks(lo,hi),snap:v=>Math.round(v*4)/4,aria:'Cumulative scheduled and actual departures',ratio:.55,hMax:260,
+  tip:h=>`<b>By ${hhmm(h)}</b><br>Timetable: ${upTo(sd,h)}<br>Seen: ${upTo(seen,h)}`});
+ $('#rtDepLegend').innerHTML=swatch('var(--muted)','Timetable')+swatch('var(--accent)','Seen in the live feed');
+ const mins=trips.map(r=>r.duration_s/60),bin=mins.length?Math.max(5,niceStep(Math.max(...mins))/2):5;
+ $('#rtDurHint').textContent=mins.length?`Minutes from departure to the last position seen, median ${Math.round(median(mins))} min`:'';
+ barChart($('#rtDur'),{data:histogram(mins,bin).map(b=>({...b,label:String(b.lo)})),aria:'Trip duration histogram',empty:'No runs seen on this day.',ratio:.55,hMax:260,
+  tip:b=>`<b>${b.lo} to ${b.lo+bin} min</b><br>${b.v} run${b.v===1?'':'s'}`});
 }
 
 async function vHours(t){
@@ -520,88 +530,93 @@ async function vHours(t){
  const [top,net]=await Promise.all([
   get(`route_day?feed=eq.${q(F)}&service_date=eq.${D}&observed_trips=gt.0&order=observed_trips.desc&limit=15&select=route_id,route_code,route_short_name,route_long_name,observed_trips`),
   get(`network_hour?feed=eq.${q(F)}&service_date=gte.${addDays(D,-27)}&service_date=lte.${D}&order=service_date,hour_start_myt&select=service_date,hour_start_myt,active_trips`)]);
- const cells=top.length?await get(`route_hour?feed=eq.${q(F)}&service_date=eq.${D}&route_id=in.${inList(top.map(r=>r.route_id))}&select=route_id,hour_start_myt,active_trips`):[];
+ const cells=top.length?await get(`route_hour?feed=eq.${q(F)}&service_date=eq.${D}&route_id=in.${inList(top.map(r=>r.route_id))}&select=route_id,service_date,hour_start_myt,active_trips`):[];
  if(t!==tok)return;
- const hr=r=>Math.round(hourOf(r.hour_start_myt+'+08:00',r.service_date||D));
+ // hour_start_myt has no zone; it is MYT wall time, and after midnight it belongs to the day before
+ const hr=r=>Math.round(hourOf(r.hour_start_myt+'+08:00',r.service_date));
  const day=net.filter(r=>r.service_date===D).map(r=>({x:hr(r),y:r.active_trips}));
  const days=new Set(net.map(r=>r.service_date)).size,avg={};
  net.forEach(r=>{const h=hr(r);avg[h]=(avg[h]||0)+r.active_trips/days;});
  const hs=Object.keys(avg).map(Number).sort((a,b)=>a-b),lo=hs[0]??5,hi=hs[hs.length-1]??24;
- lineChart($('#hrNet'),{series:[{color:'var(--soft)',width:3,pts:hs.map(h=>({x:h,y:avg[h]}))},{color:'var(--c1)',pts:day}],
+ lineChart($('#hrNet'),{series:[{color:'var(--soft)',width:3,pts:hs.map(h=>({x:h,y:avg[h]}))},{color:'var(--accent)',pts:day}],
   xMin:lo,xMax:hi,xTicks:hourTicks(lo,hi),snap:Math.round,aria:'Runs active per hour',empty:'No hours with data on this day.',ratio:.36,hMax:280,
   tip:h=>{const p=day.find(p=>p.x===h);return `<b>${pad(h)}:00 to ${pad(h+1)}:00</b><br>${dShort(D)}: ${p?fN(p.y):'–'} runs<br>${days}-day average: ${avg[h]!=null?fN(avg[h]):'–'}`;}});
- $('#hrNetLegend').innerHTML=swatch('var(--c1)',dLong(D))+swatch('var(--soft)',`Average of the last ${days} days`);
+ $('#hrNetLegend').innerHTML=swatch('var(--accent)',dLong(D))+swatch('var(--soft)',`Average of the last ${days} days`);
  const by={};cells.forEach(c=>{(by[c.route_id]=by[c.route_id]||{})[hr(c)]=c.active_trips;});
- const ch=cells.map(hr),clo=Math.min(...ch),chi=Math.max(...ch),hours=[];
- for(let h=clo;h<=chi;h++)hours.push(h);
+ const ch=cells.map(hr),hours=[];
+ for(let h=Math.min(...ch);h<=Math.max(...ch);h++)hours.push(h);
  heatmap($('#hrHeat'),{rows:top.map(r=>({label:routeName(r),r,cells:by[r.route_id]||{}})),hours,aria:'Runs active per hour per route',empty:'No runs on this day.',
   tip:(row,h,v)=>`<b>${esc(routeName(row.r))}</b> ${esc(row.r.route_long_name||'')}<br>${pad(h)}:00 to ${pad(h+1)}:00 · ${v} run${v===1?'':'s'}`});
 }
 
 async function vHealth(t){
- const D=meta.data_through,from=addDays(D,-13);
- const [fd,gaps]=await Promise.all([get('feed_day?order=service_date'),
+ const D=meta.data_through,from=meta.data_from>addDays(D,-13)?meta.data_from:addDays(D,-13),nDays=Math.round((utc(D)-utc(from))/864e5)+1;
+ const [fd,gaps]=await Promise.all([daily(),
   get(`feed_gap?service_date=gte.${from}&order=gap_start_at&select=feed,service_date,gap_start_at,gap_end_at,gap_s`)]);
  if(t!==tok)return;
- const t0=dayStart(from),hOf=ts=>(Date.parse(ts)-t0)/36e5,span=14*24;
- const ticks=[];for(let i=0;i<14;i+=W2())ticks.push({x:i*24,label:dShort(addDays(from,i))});
+ const t0=dayStart(from),hOf=ts=>(Date.parse(ts)-t0)/36e5;
  lanes($('#hlGaps'),{labels:true,rows:feeds.map(f=>({label:feedName(f),segs:gaps.filter(g=>g.feed===f).map(g=>({a:hOf(g.gap_start_at),b:hOf(g.gap_end_at),color:feedColor(f),
    tip:`<b>${esc(feedName(f))}</b><br>${myt(g.gap_start_at)} to ${myt(g.gap_end_at)}<br>${fN(g.gap_s/60)} min with no new data`}))})),
-  xMin:0,xMax:span,xTicks:ticks,minLane:28,maxLane:36,aria:'Feed gaps over the last 14 days',empty:'No gaps in the last 14 days.'});
+  xMin:0,xMax:nDays*24,xTicks:Array.from({length:nDays},(_,i)=>({x:i*24,label:dShort(addDays(from,i))})),labelShift:12,minLane:28,maxLane:36,aria:'Feed gaps over the last 14 days',empty:'No gaps in the last 14 days.'});
  const H=state.hfeed,rows=fd.filter(r=>r.feed===H);
  $('#hlOutHint').textContent=`${feedName(H)}: minutes inside the service day with no new data for more than 2 minutes`;
  barChart($('#hlOut'),{data:rows.map(r=>({v:r.gap_s/60,label:dShort(r.service_date),r,color:feedColor(H)})),aria:'Outage minutes per day',empty:'No days yet.',ratio:.55,hMax:260,
   tip:d=>`<b>${dLong(d.r.service_date)}</b><br>${fN(d.v)} min in ${d.r.n_gaps} gap${d.r.n_gaps===1?'':'s'}${d.r.longest_gap_s?`<br>Longest: ${fN(d.r.longest_gap_s/60)} min`:''}`});
- const dates=[...new Set(fd.map(r=>r.service_date))].sort(),ix=Object.fromEntries(dates.map((d,i)=>[d,i]));
- const withUp=feeds.filter(f=>fd.some(r=>r.feed===f&&r.feed_uptime_pct!=null));
+ const {dates,ix}=dayIndex(fd),withUp=feeds.filter(f=>fd.some(r=>r.feed===f&&r.feed_uptime_pct!=null));
  lineChart($('#hlUp'),{series:withUp.map(f=>({color:feedColor(f),pts:fd.filter(r=>r.feed===f).map(r=>({x:ix[r.service_date],y:r.feed_uptime_pct}))})),
   xMin:0,xMax:Math.max(1,dates.length-1),xTicks:dayTicks(dates),snap:Math.round,yMax:100,yFmt:v=>v+'%',ratio:.55,hMax:260,
   aria:'Feed uptime per day',empty:'No uptime yet.',
-  tip:i=>`<b>${dLong(dates[i])}</b>`+withUp.map(f=>{const r=fd.find(r=>r.feed===f&&r.service_date===dates[i]);return r?`<br>${esc(feedName(f))}: ${fP(r.feed_uptime_pct)}`:'';}).join('')});
- $('#hlUpLegend').innerHTML=withUp.map(f=>swatch(feedColor(f),feedName(f))).join('')
-  +(feeds.length>withUp.length?`<span>${feeds.filter(f=>!withUp.includes(f)).map(feedName).join(', ')}: no timetable span, so no uptime</span>`:'');
+  tip:i=>dates[i]?`<b>${dLong(dates[i])}</b>`+withUp.map(f=>{const r=fd.find(r=>r.feed===f&&r.service_date===dates[i]);return r?`<br>${esc(feedName(f))}: ${fP(r.feed_uptime_pct)}`:'';}).join(''):null});
+ const none=feeds.filter(f=>!withUp.includes(f)).map(feedName);
+ $('#hlUpLegend').innerHTML=withUp.map(f=>swatch(feedColor(f),feedName(f))).join('')+(none.length?`<span>${esc(none.join(', '))}: no timetable span, so no uptime</span>`:'');
 }
-const W2=()=>innerWidth<560?3:2; // day labels on the 14-day axis: every 3rd day on a phone
 
 /* ---------- page ---------- */
+// One entry per view. params maps a URL key to the state field it carries.
+const VIEWS=[
+ {id:'overview',label:'Network',run:vOverview,params:{}},
+ {id:'regularity',label:'Bus regularity',run:vRegularity,params:{f:'feed'}},
+ {id:'route',label:'Route detail',run:vRoute,params:{f:'feed',r:'route',d:'date'}},
+ {id:'hours',label:'Activity by hour',run:vHours,params:{f:'feed',d:'date'}},
+ {id:'health',label:'Feed health',run:vHealth,params:{h:'hfeed'}}];
+const view=()=>VIEWS.find(v=>v.id===state.v);
 // rebuild a select only when its options change, so keyboard use keeps its place
 function fill(sel,opts,value){const key=JSON.stringify(opts);
  if(sel.dataset.key!==key){sel.dataset.key=key;sel.innerHTML=opts.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('');}
  sel.value=value??'';}
 function syncUrl(){const p=new URLSearchParams({v:state.v});
- if(['regularity','route','hours'].includes(state.v))p.set('f',state.feed);
- if(state.v==='route'&&state.route)p.set('r',state.route);
- if(['route','hours'].includes(state.v))p.set('d',state.date);
- if(state.v==='health')p.set('h',state.hfeed);
+ for(const [k,f] of Object.entries(view().params))if(state[f]!=null)p.set(k,state[f]);
  history.replaceState(null,'','?'+p);}
 function renderHeader(){
- const live=$('#live'),built=new Date(meta.built_at),today=new Date(Date.now()+8*36e5).toISOString().slice(0,10);
- const stale=meta.data_through<addDays(today,-2);
- live.hidden=false;live.classList.toggle('stale',stale);
+ const built=new Date(meta.built_at),today=new Date(Date.now()+8*36e5).toISOString().slice(0,10);
+ $('#live').hidden=false;$('#live').classList.toggle('stale',meta.data_through<addDays(today,-2));
  $('#liveText').textContent=`Data through ${dShort(meta.data_through)} · updated ${built.toLocaleString('en-MY',{timeZone:'Asia/Kuala_Lumpur',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})}`;
 }
 async function render(){
- const t=++tok,v=state.v;
- $$('#tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v?'page':'false'));
- VIEWS.forEach(n=>$('#v-'+n).hidden=n!==v);
+ const t=++tok,v=view();
+ $$('#tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v.id?'page':'false'));
+ VIEWS.forEach(x=>$('#v-'+x.id).hidden=x!==v);
  $$('.busFeeds').forEach(s=>fill(s,busFeeds.map(f=>[f,feedName(f)]),state.feed));
  $$('.allFeeds').forEach(s=>fill(s,feeds.map(f=>[f,feedName(f)]),state.hfeed));
  $$('.dates').forEach(s=>fill(s,dateList().map(d=>[d,dLong(d)]),state.date));
- syncUrl();
  $('#err').hidden=true;
- try{await ({overview:vOverview,regularity:vRegularity,route:vRoute,hours:vHours,health:vHealth})[v](t);}
+ try{await v.run(t);}
  catch(e){if(t===tok){$('#err').textContent=e.message+' Reload the page to try again.';$('#err').hidden=false;}}
- const sec=$('#v-'+v);if(t===tok&&!sec.classList.contains('ready'))sec.classList.add('ready');
+ if(t!==tok)return;
+ syncUrl();
+ $('#v-'+v.id).classList.add('ready');
 }
 async function boot(){
  const p=new URLSearchParams(location.search);
+ $('#tabs').innerHTML=VIEWS.map(v=>`<button type="button" data-v="${v.id}">${esc(v.label)}</button>`).join('');
  try{
   [meta]=await get('meta');
-  const nd=await get('network_day?order=service_date');
-  feeds=meta.feeds;busFeeds=feeds.filter(f=>nd.some(r=>r.feed===f));
+  feeds=meta.feeds;
+  // regularity needs headway runs, so the bus views list only feeds that have them
+  const fd=await daily();busFeeds=feeds.filter(f=>fd.some(r=>r.feed===f&&r.headway_runs>0));
  }catch(e){$('#err').textContent='Can’t reach the stats API. '+e.message;$('#err').hidden=false;return;}
  const dates=dateList();
- state.v=VIEWS.includes(p.get('v'))?p.get('v'):'overview';
+ state.v=VIEWS.some(v=>v.id===p.get('v'))?p.get('v'):'overview';
  state.feed=busFeeds.includes(p.get('f'))?p.get('f'):busFeeds[0];
  state.hfeed=feeds.includes(p.get('h'))?p.get('h'):feeds[0];
  state.date=dates.includes(p.get('d'))?p.get('d'):dates[0];
