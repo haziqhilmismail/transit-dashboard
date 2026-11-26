@@ -27,14 +27,16 @@ The page reads the statistics from the same origin, at `/api/<table>`. It uses t
 You need a running transit-pipeline stack. Its `stats-web` service serves this folder and the API.
 
 1. Put this repository next to the transit-pipeline checkout, as `../transit-dashboard`. Alternatively, set `DASHBOARD_SITE` in the `.env` file of transit-pipeline to the path of `site/`.
-2. In the transit-pipeline folder, run `docker compose up -d stats-web`.
+2. In the transit-pipeline folder, run `make up`. It starts the `stats` profile (`stats-api` and `stats-web`) with the rest of the stack.
 3. Open <http://127.0.0.1:8302/>.
 
 `stats-web` bind-mounts `site/`, so a saved change shows on the next reload. No restart is necessary.
 
 ## Deploy
 
-The server keeps a checkout of this repository. A systemd user timer runs `deploy/pull.sh` every 5 minutes. The script does `git pull --ff-only` and nothing else. Because `stats-web` bind-mounts `site/`, a push to `main` is live within 5 minutes.
+The server keeps a checkout of this repository. A systemd user timer runs `git pull --ff-only origin main` every 5 minutes. Because `stats-web` bind-mounts `site/`, a push to `main` is live within 5 minutes.
+
+The timer runs `/usr/bin/git` directly and does not run a script from the checkout. Thus a push to this public repository cannot run code on the server. `deploy/pull.sh` does the same pull for a manual update.
 
 To install the timer:
 
@@ -42,6 +44,7 @@ To install the timer:
 2. If the checkout is not at `~/repo/transit-dashboard`, change `ExecStart` in the service file.
 3. Run `systemctl --user daemon-reload`.
 4. Run `systemctl --user enable --now transit-dashboard-pull.timer`.
+5. Run `loginctl enable-linger "$USER"`. Without it, the timer stops after a reboot until the user logs in.
 
 The Caddy configuration, the API and the public tunnel are in transit-pipeline, not in this repository.
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Brings the live page up to date. stats-web bind-mounts site/, so the pull is the whole deploy.
+# Manual update of the checkout. The timer runs the same git command directly,
+# so a push to this public repo never makes the server run a script from the repo.
 set -eu
-cd "$(dirname "$0")/.."
-git pull --ff-only --quiet
+git -C "$(dirname "$0")/.." pull --ff-only --quiet origin main
