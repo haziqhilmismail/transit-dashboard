@@ -1,0 +1,9 @@
+[Unit]
+Description=Pull the transit dashboard page from GitHub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Change the path if the checkout is not at ~/repo/transit-dashboard.
+ExecStart=%h/repo/transit-dashboard/deploy/pull.sh
