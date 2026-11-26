@@ -310,14 +310,9 @@ function get(path){
 const q=v=>encodeURIComponent(v);
 const inList=ids=>q(`(${ids.map(i=>'"'+String(i).replace(/"/g,'')+'"').join(',')})`);
 // One row per feed and service date: gaps, uptime and route totals.
-// shortcut: feed_day gets the route totals in the pipeline's review fix; until it lands they come from network_day. Delete the fallback then.
-async function daily(){
- const fd=await get('feed_day?order=service_date');
- if(!fd.length||'observed_trips' in fd[0])return fd;
- const nd=await get('network_day?order=service_date'),key=r=>r.feed+' '+r.service_date,by=new Map(nd.map(r=>[key(r),r]));
- return fd.map(r=>{const n=by.get(key(r));return n?{...r,observed_trips:n.observed_trips,scheduled_trips:n.scheduled_trips,headway_runs:n.headway_runs,
-  on_headway_runs:Math.round((n.pct_on_headway||0)*n.headway_runs/100)}:r;});
-}
+const daily=()=>get('feed_day?order=service_date');
+// shortcut: feed_day has pct_on_headway but no on_headway_runs, so the count comes back from the rounded share; ask the pipeline for the count if the KPI must be exact
+const onHeadwayRuns=r=>(r.pct_on_headway||0)*(r.headway_runs||0)/100;
 
 /* ---------- chart primitives: hand-drawn SVG, sized to the card ---------- */
 function prep(host){host.querySelectorAll('svg,.empty').forEach(n=>n.remove());host.querySelector('.tip').style.opacity=0;return Math.max(280,Math.round(host.clientWidth)||600);}
@@ -440,7 +435,7 @@ async function vOverview(t){
  kpis($('#ovKpis'),[
   {k:'Coverage',v:fP(ratio(sum('observed_trips'),sum('scheduled_trips'))),s:dLong(D)},
   {k:'Trips seen',v:fN(sum('observed_trips')),s:`of ${fN(sum('scheduled_trips'))} in the timetable`},
-  {k:'Runs on headway',v:fP(ratio(sum('on_headway_runs'),sum('headway_runs'))),s:`${fN(sum('headway_runs'))} runs with a headway`},
+  {k:'Runs on headway',v:fP(ratio(last.reduce((a,r)=>a+onHeadwayRuns(r),0),sum('headway_runs'))),s:`${fN(sum('headway_runs'))} runs with a headway`},
   {k:'Lowest feed uptime',v:up?fP(up.feed_uptime_pct):'–',s:up?feedName(up.feed):'No schedule span'}]);
  const {dates,ix}=dayIndex(rows),cov=r=>ratio(r.observed_trips,r.scheduled_trips);
  lineChart($('#ovCoverage'),{
